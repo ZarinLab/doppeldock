@@ -113,7 +113,7 @@ if [[ -f "$gui" ]]; then
       esac
       g=$((g + 1))
     done <"$WORK/gui_checks.out"
-    ((g == 10)) || bad "Mac app checks: expected 10 results, got $g"
+    ((g == 11)) || bad "Mac app checks: expected 11 results, got $g"
   else
     bad "Mac app checks did not run: $(tail -n 1 "$WORK/gui_checks.err")"
   fi
@@ -223,13 +223,26 @@ else
   fails_with "a missing certificate stops before building" "no valid Apple signing certificate" "$RUN" "$DD" change "$B" \
     --mode copy --sign-team ZZZZZZZZZ9
   equals "a failed signing leaves the profile as it was" "$(plist "$B" DoppelDockMode)" launcher
+  fails_with "a team is compared in capitals" "certificate for team ZZZZZZZZZ9" "$RUN" "$DD" new --app "$SRC" --name "Ci t" \
+    --mode copy --sign-team zzzzzzzzz9 --install-dir "$APPS" --yes
+  # a copy whose team's certificate is gone: rebuild stops and keeps the copy (the launcher then opens it)
+  check "new (copy) for the missing-certificate test" "$RUN" "$DD" new --app "$SRC" --name "Ci gone" --mode copy \
+    --install-dir "$APPS" --data-dir "$WORK/data-gone" --yes
+  G="$APPS/$name Ci gone.app"
+  $PB -c "Add :DoppelDockSignTeam string ZZZZZZZZZ9" "$G/Contents/Info.plist"
+  before="$(codesign -dvvv "$G/Contents/MacOS/$exe" 2>&1 | grep -m1 '^CDHash=')"
+  fails_with "rebuild stops when the team's certificate is gone" "no valid Apple signing certificate" "$RUN" "$DD" rebuild "$G"
+  equals "the copy is left as it was" "$(codesign -dvvv "$G/Contents/MacOS/$exe" 2>&1 | grep -m1 '^CDHash=')" "$before"
+  check "change --sign-team none brings it back to ad hoc" "$RUN" "$DD" change "$G" --sign-team none
+  equals "no team after going back to ad hoc" "$(plist "$G" DoppelDockSignTeam)" ""
+  check "remove the missing-certificate test profile" "$RUN" "$DD" remove "$G" --delete-data
   if [[ -n "${DOPPELDOCK_TEST_TEAM:-}" ]]; then # an Apple signing team on this Mac (doppeldock teams)
     check "new (copy, signed by a team)" "$RUN" "$DD" new --app "$SRC" --name "Ci team" --mode copy \
       --sign-team "$DOPPELDOCK_TEST_TEAM" --install-dir "$APPS" --data-dir "$WORK/data-team" --yes
     T="$APPS/$name Ci team.app"
     equals "team recorded" "$(plist "$T" DoppelDockSignTeam)" "$DOPPELDOCK_TEST_TEAM"
     equals "copy signed by the team" "$(codesign -dv "$T/Contents/MacOS/$exe" 2>&1 | sed -n 's/^TeamIdentifier=//p')" "$DOPPELDOCK_TEST_TEAM"
-    check "requirement names the team, not the certificate" sh -c "codesign -d -r- '$T/Contents/MacOS/$exe' 2>&1 | grep -q 'leaf\[subject.OU\] = \"$DOPPELDOCK_TEST_TEAM\"'"
+    check "requirement names the team, not the certificate" sh -c "codesign -d -r- '$T/Contents/MacOS/$exe' 2>&1 | grep -Eq 'leaf\[subject.OU\] = \"?$DOPPELDOCK_TEST_TEAM\"?'"
     check "team-signed copy passes its signature check" codesign --verify --deep --strict "$T"
     check "change back to ad hoc" "$RUN" "$DD" change "$T" --sign-team none
     equals "ad hoc again" "$(plist "$T" DoppelDockSignTeam)" ""

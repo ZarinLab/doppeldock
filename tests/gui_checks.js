@@ -117,6 +117,15 @@ function run() {
                sourcePath: TEST_APPS[0], color: "#1971C2", style: "tint", appearance: "system", signTeam: "ABCDE12345"});
     return formValues().team === "ABCDE12345" || "got " + formValues().team;
   });
+  check("Mac app: a team without a certificate stays in the menu", function () {
+    TEST_TEAMS = "";
+    buildForm({path: "/x/Calculator Work.app", name: "Calculator Work", label: "Work", mode: "copy",
+               sourcePath: TEST_APPS[0], color: "#1971C2", style: "tint", appearance: "system", signTeam: "QQQQQ11111"});
+    if (!np.sign) return "no menu";
+    if (formValues().team !== "QQQQQ11111") return "got " + formValues().team;
+    np.sign.selectItemAtIndex(0);
+    return formValues().team === "" || "cannot go back to ad hoc";
+  });
   TEST_TEAMS = "";
   return out.join("\n");
 }

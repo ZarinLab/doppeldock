@@ -470,7 +470,7 @@ team_identities() {
     [[ -n "$pem" ]] || continue
     subject=$(printf '%s\n' "$pem" | openssl x509 -noout -subject -nameopt multiline 2>/dev/null) || continue
     issuer=$(printf '%s\n' "$pem" | openssl x509 -noout -issuer -nameopt multiline 2>/dev/null) || continue
-    [[ "$issuer" == *"organizationName"*"= Apple Inc."* ]] || continue
+    [[ "$(printf '%s\n' "$issuer" | sed -n 's/^ *organizationName *= *//p' | head -n 1)" == "Apple Inc." ]] || continue
     ou=$(printf '%s\n' "$subject" | sed -n 's/^ *organizationalUnitName *= *//p' | head -n 1)
     valid_team "$ou" || continue
     end=$(printf '%s\n' "$pem" | openssl x509 -noout -enddate 2>/dev/null | sed 's/^notAfter=//')
@@ -553,6 +553,7 @@ build() {
   [[ "$mode" == launcher || "$mode" == copy ]] || die "mode must be 'launcher' or 'copy'"
   [[ "$hex" =~ ^#[0-9A-Fa-f]{6}$ ]] || die "colour must be a name or #RRGGBB (got '$hex')"
   validate_label "$label"
+  sign_team=$(printf '%s' "$sign_team" | tr '[:lower:]' '[:upper:]') # the requirement compares exactly
   [[ -z "$sign_team" ]] || valid_team "$sign_team" || die "a team ID is 10 letters or digits (got '$sign_team')"
   [[ "$mode" == copy ]] || sign_team=""
 
@@ -723,9 +724,12 @@ PLIST
       # rebuild and after the certificate is renewed.
       codesign --force -s "$sign_id" --timestamp=none -o runtime -i "$bundle_id" \
         --entitlements "$WORK/entitlements.plist" \
-        -r="designated => identifier \"$bundle_id\" and anchor apple generic and certificate leaf[subject.OU] = \"$sign_team\" and certificate 1[field.1.2.840.113635.100.6.2.1] exists" \
+        -r="designated => identifier \"$bundle_id\" and anchor apple generic and certificate leaf[subject.OU] = \"$sign_team\" and (certificate 1[field.1.2.840.113635.100.6.2.1] exists or certificate 1[field.1.2.840.113635.100.6.2.6] exists)" \
         "$bundle/Contents/MacOS/$src_exec" 2>"$WORK/sign.log" ||
         die "signing the copy with team $sign_team failed (was the keychain prompt declined?): $(tail -n 1 "$WORK/sign.log")"
+      # (Apple Development / Developer ID intermediate certificates respectively.)
+      codesign --verify --strict "$bundle/Contents/MacOS/$src_exec" 2>"$WORK/sign.log" ||
+        die "the copy's signature by team $sign_team does not check out: $(tail -n 1 "$WORK/sign.log")"
       [[ "$(codesign -dv "$bundle/Contents/MacOS/$src_exec" 2>&1 | sed -n 's/^TeamIdentifier=//p')" == "$sign_team" ]] ||
         die "the copy was not signed with team $sign_team"
     else
@@ -979,7 +983,7 @@ cmd_teams() {
     [[ "$seen" == *" $team "* ]] && continue
     seen="$seen$team "
     printf '%s\t%s\n' "$team" "$name"
-  done < <(team_identities)
+  done < <(team_identities | sort -t $'\t' -k3,3nr) # the one team_identity picks
 }
 
 cmd_remove() {
@@ -1308,6 +1312,10 @@ function buildForm(edit) {
   // Apple signing teams on this Mac ("TEAM<TAB>certificate name"); the Sign with
   // menu only appears when there is one.
   var teams = lines(dd(["teams"])).map(function (l) { return l.split("\t"); });
+  // A profile signed by a team whose certificate is gone keeps that team in the
+  // menu, so it can be switched back to ad hoc (or kept until it is renewed).
+  if (edit && edit.signTeam && !teams.some(function (t) { return t[0] === edit.signTeam; }))
+    teams.push([edit.signTeam, "No valid certificate on this Mac"]);
   var W = 540, H = teams.length ? 480 : 440;
   np = {edit: edit, sources: lines(dd(["sources"])), colors: COLORS.slice(), teams: teams};
   if (edit && np.sources.indexOf(edit.sourcePath) < 0) np.sources.push(edit.sourcePath);
@@ -1376,7 +1384,7 @@ function buildForm(edit) {
     c.addSubview(fieldLabel("Sign with:", H - 300));
     np.sign = $.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(106, H - 302, 410, 26), false);
     np.sign.addItemWithTitle("This Mac only (ad hoc)");
-    np.teams.forEach(function (t) { np.sign.addItemWithTitle(t[1]); });
+    np.teams.forEach(function (t) { np.sign.addItemWithTitle(t[1] + " \u2014 team " + t[0]); });
     var team = edit ? edit.signTeam : "";
     var at = 0;
     np.teams.forEach(function (t, i) { if (t[0] === team) at = i + 1; });
