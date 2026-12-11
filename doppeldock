@@ -130,6 +130,15 @@ data_dir_in_use() {
   return 1
 }
 
+# Is the app itself running (its main executable, not a helper or its updater)?
+app_main_running() {
+  local app="$1" cmd
+  while IFS= read -r cmd; do
+    case "$cmd" in "$app/Contents/MacOS/"*) return 0 ;; esac
+  done < <(ps -axo command=)
+  return 1
+}
+
 # Is any process running from inside this app bundle?
 bundle_in_use() {
   local app="$1" cmd
@@ -608,8 +617,11 @@ PLIST
     plutil -replace CFBundleIconFile -string doppeldock "$plist"
     write_launcher_wrapper "$bundle/Contents/MacOS/doppeldock-launch" "$src" "$src_exec" "$data_dir" "$extra_arg"
   else
-    # Don't copy an app while its updater is replacing it.
-    if pgrep -f "$src_id.ShipIt" >/dev/null 2>&1; then
+    # Don't copy an app while its updater is replacing it. Squirrel's ShipIt
+    # starts once an update is downloaded but swaps the app only after the app
+    # quits, so a ShipIt beside a running app is still waiting. A swap that
+    # starts during the copy is caught by the version and signature checks.
+    if pgrep -f "$src_id.ShipIt" >/dev/null 2>&1 && ! app_main_running "$src"; then
       die "$src_name is installing an update right now; try again in a minute"
     fi
     local version_before

@@ -199,6 +199,19 @@ else
   fails_with "refuses a short colour code" "unknown colour" "$RUN" "$DD" new --app "$SRC" --name "Ci c" --color '#12' --install-dir "$APPS" --yes
   fails_with "refuses an unknown option" "unknown option" "$RUN" "$DD" new --bogus
   fails_with "own icon asks before copying" "cancelled" copy_cancelled
+
+  # an updater (Squirrel's ShipIt) waits beside the running app and swaps it only after it quits
+  (exec -a "ShipIt $(plist "$SRC" CFBundleIdentifier).ShipIt" sleep 60) &
+  updater=$!
+  fails_with "copy waits while an update is being installed" "installing an update" "$RUN" "$DD" new --app "$SRC" \
+    --name "Ci upd" --mode copy --install-dir "$APPS" --data-dir "$WORK/data-upd" --yes
+  (exec -a "$SRC/Contents/MacOS/$exe" sleep 60) &
+  running=$!
+  check "copy goes ahead while an update waits for the app to quit" "$RUN" "$DD" new --app "$SRC" \
+    --name "Ci upd" --mode copy --install-dir "$APPS" --data-dir "$WORK/data-upd" --yes
+  kill "$updater" "$running" 2>/dev/null
+  wait "$updater" "$running" 2>/dev/null
+  check "remove the update test profile" "$RUN" "$DD" remove "$APPS/$name Ci upd.app" --delete-data
   fails_with "change needs an app" "usage" "$RUN" "$DD" change
   fails_with "change refuses an unknown option" "unknown option" "$RUN" "$DD" change "$B" --bogus
   fails_with "change refuses an unknown colour" "unknown colour" "$RUN" "$DD" change "$B" --color mauve

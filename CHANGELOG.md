@@ -6,6 +6,13 @@ All notable changes to DoppelDock are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Copy mode no longer refuses with "is installing an update right now" while
+  the original app is open and has an update downloaded. The app's updater
+  waits for the app to quit before it replaces it, so DoppelDock now refuses
+  only when the updater is running and the app is closed.
+
 ### Added
 
 - The website has a sitemap, fuller structured data (including its questions
