@@ -8,7 +8,13 @@
 var TEST_APPS = ["/System/Applications/Calculator.app", "/System/Applications/Chess.app",
                  "/Applications/Calculator.app"];
 
-function dd(args) { return args[0] === "sources" ? TEST_APPS.join("\n") + "\n" : ""; }
+var TEST_TEAMS = "";  // what "doppeldock teams" prints
+
+function dd(args) {
+  if (args[0] === "sources") return TEST_APPS.join("\n") + "\n";
+  if (args[0] === "teams") return TEST_TEAMS;
+  return "";
+}
 
 function greyedOut() { // -> titles of app items macOS would show greyed out
   np.app.menu.update;
@@ -83,5 +89,34 @@ function run() {
     var mid = rep.colorAtXY(Number(rep.pixelsWide) / 2, Number(rep.pixelsHigh) / 2);
     return (Number(mid.alphaComponent) > 0.9 && Number(mid.redComponent) > 0.8) || "the centre is not red";
   });
+
+  // Sign with: only when an Apple signing team exists; ad hoc unless chosen.
+  check("Mac app: no Sign with menu without a signing team", function () {
+    return (np.sign === null && formValues().team === null) || "menu shown or team set";
+  });
+  TEST_TEAMS = "ABCDE12345\tApple Development: Test (XYZ)\nZZZZZ99999\tDeveloper ID Application: Test (ZZZZZ99999)\n";
+  buildForm(null);
+  check("Mac app: Sign with lists the teams and starts at ad hoc", function () {
+    if (!np.sign) return "no menu";
+    var n = Number(np.sign.numberOfItems);
+    if (n !== 3) return n + " items";
+    if (formValues().team !== "") return "team " + formValues().team;
+    np.sign.selectItemAtIndex(2);
+    return formValues().team === "ZZZZZ99999" || "got " + formValues().team;
+  });
+  check("Mac app: Sign with is off for the same icon", function () {
+    np.own.state = 0;
+    updatePreview();
+    var off = !np.sign.enabled;
+    np.own.state = 1;
+    updatePreview();
+    return (off && np.sign.enabled) || "not switched";
+  });
+  check("Mac app: editing shows the profile's team", function () {
+    buildForm({path: "/x/Calculator Work.app", name: "Calculator Work", label: "Work", mode: "copy",
+               sourcePath: TEST_APPS[0], color: "#1971C2", style: "tint", appearance: "system", signTeam: "ABCDE12345"});
+    return formValues().team === "ABCDE12345" || "got " + formValues().team;
+  });
+  TEST_TEAMS = "";
   return out.join("\n");
 }

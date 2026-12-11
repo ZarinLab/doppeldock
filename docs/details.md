@@ -68,6 +68,7 @@ git clone https://github.com/ZarinLab/doppeldock.git && cd doppeldock
 ./doppeldock new --app /Applications/Slack.app --name Personal               # same icon
 ./doppeldock new --app /Applications/Slack.app --name Personal --mode copy   # own icon
 ./doppeldock list
+./doppeldock teams                   # Apple signing teams that can sign own icon copies
 ./doppeldock change  "/Applications/Slack Personal.app" --appearance light --color blue
 ./doppeldock rebuild "/Applications/Slack Personal.app" [--adopt-data-dir]
 ./doppeldock remove  "/Applications/Slack Personal.app" [--delete-data]
@@ -84,6 +85,7 @@ Options for `new` (and, where it makes sense, `change`):
 | `--appearance` | `system` (default), `light` or `dark` |
 | `--data-dir DIR` | Use another data folder than the default |
 | `--adopt-data-dir` | Allow `--data-dir` to be a folder that already has data DoppelDock did not create, for example to keep an existing sign-in. It is then treated as the profile's own, so `remove --delete-data` moves it to the Trash. Never adopt the original app's own data folder: both would use it at once |
+| `--sign-team TEAM` | Own icon only: sign the copy with this Apple team's certificate (see `doppeldock teams` and [Keeping the sign-in after updates](#keeping-the-sign-in-after-updates)); `change ... --sign-team none` goes back to ad hoc |
 | `--install-dir DIR` | Where to put the app |
 | `--yes` | Skip the own icon confirmation |
 
@@ -107,6 +109,38 @@ options; it also brings the profile up to date with the original app.
   `DYLD_*` environment variables, the copy drops that permission.
 - `CFBundleName` stays as it is, because Electron finds its helper apps by that
   name; the menu bar therefore shows the original app's name.
+
+## Keeping the sign-in after updates
+
+An own icon copy shares the original app's keychain item, "*App* Safe Storage",
+which holds the key that encrypts its sign-in. macOS lets an ad hoc signed copy
+use it only in the exact build the user allowed. After the original app updates,
+the copy rebuilds itself, macOS asks again, and the app has usually started
+without the key: it asks you to sign in again. This repeats after every update.
+
+To avoid it, sign the copy with an **Apple-issued certificate**. A free Apple ID
+is enough: in Xcode, open Settings › Accounts, add your Apple ID, then Manage
+Certificates › + › Apple Development. Then:
+
+```bash
+./doppeldock teams                                  # e.g. ABCDE12345  Apple Development: …
+./doppeldock change "/Applications/Slack Personal.app" --sign-team ABCDE12345
+```
+
+In the app, choose the certificate under **Sign with**. macOS asks once more
+whether the copy may use "*App* Safe Storage" (choose **Always Allow**, then quit
+and reopen it and sign in once); after that it keeps access across updates.
+
+- When DoppelDock signs, macOS asks for your login password to use the
+  certificate. Choose **Allow**, not Always Allow: see
+  [the security model](security.md).
+- Only the copy's own app process is signed with your certificate; the rest of
+  the copy keeps the maker's or an ad hoc signature.
+- If the certificate is missing or expired when the copy rebuilds, the rebuild
+  stops and the previous version opens. Renew the certificate in Xcode; the next
+  rebuild uses the new one. DoppelDock warns 30 days before it expires.
+- A self-signed certificate doesn't help: macOS still ties its keychain access
+  to the exact build. Why, measured: [design-stable-signing.md](design-stable-signing.md).
 
 ## Appearance
 

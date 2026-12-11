@@ -6,6 +6,15 @@ All notable changes to DoppelDock are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Own icon copies can be signed with an Apple-issued certificate (a free Apple
+  ID in Xcode is enough): `--sign-team TEAM` on `new` and `change`, **Sign with**
+  in the app, and `doppeldock teams` to list the teams. Such a copy keeps its
+  access to "*App* Safe Storage", and so its sign-in, when it rebuilds after an
+  update. If the certificate is missing or expired, the rebuild stops and the
+  previous version opens. See `docs/design-stable-signing.md`.
+
 ### Fixed
 
 - Copy mode no longer refuses with "is installing an update right now" while

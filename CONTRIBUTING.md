@@ -115,6 +115,11 @@ tests/smoke.sh "$d/node_modules/electron/dist/Electron.app"
 bundle exec tests/coverage.sh "$d/node_modules/electron/dist/Electron.app"   # coverage
 ```
 
+Signing an own icon copy with an Apple team (`--sign-team`) needs an
+Apple-issued certificate, which CI doesn't have. If you have one, test that path
+too: `DOPPELDOCK_TEST_TEAM=<team from doppeldock teams> tests/smoke.sh <app>`.
+macOS asks for your login password each time `codesign` uses the certificate.
+
 The tests build profiles in a temporary folder and never launch anything. The
 apps and data they remove at the end go to your Trash.
 

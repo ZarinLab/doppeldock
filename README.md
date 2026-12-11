@@ -84,7 +84,10 @@ options, or **Remove…** it.
   data. Anything the app keeps elsewhere in your home folder is shared.
 - **Own icon copies:**
   - macOS may ask again for permissions, and whether the copy may use
-    "*App* Safe Storage". Choose **Always Allow**.
+    "*App* Safe Storage". Choose **Always Allow**. After each update of the
+    original app this happens again and you may need to sign in again, unless
+    the copy is signed with your Apple certificate (a free Apple ID is enough):
+    see [Keeping the sign-in after updates](docs/details.md#keeping-the-sign-in-after-updates).
   - The copy updates itself from the original app when you open it. Don't use
     its own "Check for updates".
   - It is signed on your Mac instead of by the app's maker, so it is less

@@ -7,11 +7,13 @@
 #   doppeldock new --app PATH --name NAME [--mode launcher|copy] [--color COLOR]
 #                  [--badge TEXT] [--style tint+badge|tint|badge]
 #                  [--appearance system|light|dark]
-#                  [--data-dir DIR] [--adopt-data-dir]
+#                  [--data-dir DIR] [--adopt-data-dir] [--sign-team TEAM]
 #                  [--install-dir DIR] [--yes]
 #   doppeldock list
+#   doppeldock teams                 Apple signing teams that can sign own icon copies
 #   doppeldock rebuild APP_PATH [--adopt-data-dir]
 #   doppeldock change APP_PATH [--color C] [--style S] [--appearance A] [--mode M] [--badge B]
+#                  [--sign-team TEAM|none]
 #   doppeldock remove APP_PATH [--delete-data]
 #   doppeldock help
 #
@@ -449,6 +451,47 @@ JS
   $PB -c "Add :com.apple.security.cs.disable-library-validation bool true" "$1"
 }
 
+valid_team() { [[ "$1" =~ ^[A-Z0-9]{10}$ ]]; }
+
+# Valid code-signing identities issued by Apple, one per line: SHA-1, team ID,
+# expiry (seconds since 1970) and name, separated by tabs. The team ID is the
+# certificate's organisational unit, which codesign records as the TeamIdentifier.
+# Self-signed identities never qualify: macOS keys their keychain access to the
+# exact build, so they would not keep access across rebuilds.
+team_identities() {
+  local line sha name pem subject issuer ou end
+  while IFS= read -r line; do
+    [[ "$line" =~ ^[[:space:]]*[0-9]+\)\ ([0-9A-F]{40})\ \"(.*)\"$ ]] || continue
+    sha="${BASH_REMATCH[1]}"
+    name="${BASH_REMATCH[2]}"
+    case "$name" in "Apple Development: "* | "Developer ID Application: "* | "Mac Developer: "*) ;; *) continue ;; esac
+    pem=$(security find-certificate -a -Z -p -c "$name" 2>/dev/null |
+      awk -v h="$sha" '/^SHA-1 hash:/ { on = ($3 == h) } on && /BEGIN CERTIFICATE/ { p = 1 } p { print } /END CERTIFICATE/ { p = 0 }')
+    [[ -n "$pem" ]] || continue
+    subject=$(printf '%s\n' "$pem" | openssl x509 -noout -subject -nameopt multiline 2>/dev/null) || continue
+    issuer=$(printf '%s\n' "$pem" | openssl x509 -noout -issuer -nameopt multiline 2>/dev/null) || continue
+    [[ "$issuer" == *"organizationName"*"= Apple Inc."* ]] || continue
+    ou=$(printf '%s\n' "$subject" | sed -n 's/^ *organizationalUnitName *= *//p' | head -n 1)
+    valid_team "$ou" || continue
+    end=$(printf '%s\n' "$pem" | openssl x509 -noout -enddate 2>/dev/null | sed 's/^notAfter=//')
+    end=$(date -j -f "%b %e %T %Y %Z" "$end" +%s 2>/dev/null) || end=0
+    printf '%s\t%s\t%s\t%s\n' "$sha" "$ou" "$end" "$name"
+  done < <(security find-identity -v -p codesigning 2>/dev/null)
+}
+
+# The identity to sign with for TEAM: the one that stays valid longest.
+team_identity() { # team -> "sha<TAB>expiry<TAB>name"
+  local sha team end name best="" best_end=0
+  while IFS=$'\t' read -r sha team end name; do
+    [[ "$team" == "$1" ]] || continue
+    if [[ -z "$best" || "$end" -gt "$best_end" ]]; then
+      best="$sha"$'\t'"$end"$'\t'"$name"
+      best_end="$end"
+    fi
+  done < <(team_identities)
+  [[ -n "$best" ]] && printf '%s\n' "$best"
+}
+
 # ---------------------------------------------------------------------------
 # build
 # ---------------------------------------------------------------------------
@@ -483,12 +526,13 @@ rebuild_script() {
   return 0
 }
 
-# build SOURCE LABEL MODE COLOR_HEX BADGE DATA_DIR INSTALL_DIR TARGET_APP ADOPT STYLE
+# build SOURCE LABEL MODE COLOR_HEX BADGE DATA_DIR INSTALL_DIR TARGET_APP ADOPT STYLE APPEARANCE SIGN_TEAM
 #   STYLE: tint+badge (default), tint (colour only) or badge (original colours + badge)
+#   SIGN_TEAM: Apple team ID to sign an own icon copy with, or "" for ad hoc
 #   TARGET_APP: existing app to rebuild in place, or "" for a new one
 #   ADOPT: 1 to accept an existing, non-empty data folder not made by DoppelDock
 build() {
-  local src label="$2" mode="$3" hex="$4" badge="$5" data_dir="$6" install_dir="$7" target="$8" adopt="$9" style="${10:-tint+badge}" appearance="${11:-system}"
+  local src label="$2" mode="$3" hex="$4" badge="$5" data_dir="$6" install_dir="$7" target="$8" adopt="$9" style="${10:-tint+badge}" appearance="${11:-system}" sign_team="${12:-}"
   style=$(lower "$style")
   appearance=$(lower "$appearance")
   mode=$(lower "$mode")
@@ -509,6 +553,20 @@ build() {
   [[ "$mode" == launcher || "$mode" == copy ]] || die "mode must be 'launcher' or 'copy'"
   [[ "$hex" =~ ^#[0-9A-Fa-f]{6}$ ]] || die "colour must be a name or #RRGGBB (got '$hex')"
   validate_label "$label"
+  [[ -z "$sign_team" ]] || valid_team "$sign_team" || die "a team ID is 10 letters or digits (got '$sign_team')"
+  [[ "$mode" == copy ]] || sign_team=""
+
+  # Pick the signing identity before anything is built, so a missing or expired
+  # certificate leaves the existing copy as it is (an ad hoc copy would lose its
+  # keychain access again, see docs/design-stable-signing.md).
+  local sign_id="" sign_end sign_name
+  if [[ -n "$sign_team" ]]; then
+    IFS=$'\t' read -r sign_id sign_end sign_name < <(team_identity "$sign_team") || true
+    [[ -n "$sign_id" ]] || die "no valid Apple signing certificate for team $sign_team on this Mac; renew it in Xcode (Settings › Accounts › Manage Certificates)"
+    if ((sign_end > 0 && sign_end - $(date +%s) < 30 * 86400)); then
+      warn "the certificate \"$sign_name\" expires on $(date -r "$sign_end" '+%Y-%m-%d'); renew it in Xcode before then"
+    fi
+  fi
 
   local src_plist="$src/Contents/Info.plist" src_id src_exec src_name safe_id slug app_name bundle_id app_path
   src_id=$(plist_get "$src_plist" CFBundleIdentifier)
@@ -659,8 +717,21 @@ PLIST
       '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
       '<plist version="1.0"><dict/></plist>' >"$WORK/entitlements.plist"
     adapt_entitlements "$WORK/entitlements.plist"
-    codesign --force -s - -o runtime -i "$bundle_id" --entitlements "$WORK/entitlements.plist" \
-      "$bundle/Contents/MacOS/$src_exec" 2>/dev/null || die "signing the copy failed"
+    if [[ -n "$sign_id" ]]; then
+      # The app's own process is what the keychain checks. Signed with the team's
+      # certificate and this requirement, it keeps its keychain access after a
+      # rebuild and after the certificate is renewed.
+      codesign --force -s "$sign_id" --timestamp=none -o runtime -i "$bundle_id" \
+        --entitlements "$WORK/entitlements.plist" \
+        -r="designated => identifier \"$bundle_id\" and anchor apple generic and certificate leaf[subject.OU] = \"$sign_team\" and certificate 1[field.1.2.840.113635.100.6.2.1] exists" \
+        "$bundle/Contents/MacOS/$src_exec" 2>"$WORK/sign.log" ||
+        die "signing the copy with team $sign_team failed (was the keychain prompt declined?): $(tail -n 1 "$WORK/sign.log")"
+      [[ "$(codesign -dv "$bundle/Contents/MacOS/$src_exec" 2>&1 | sed -n 's/^TeamIdentifier=//p')" == "$sign_team" ]] ||
+        die "the copy was not signed with team $sign_team"
+    else
+      codesign --force -s - -o runtime -i "$bundle_id" --entitlements "$WORK/entitlements.plist" \
+        "$bundle/Contents/MacOS/$src_exec" 2>/dev/null || die "signing the copy failed"
+    fi
   fi
 
   plutil -replace DoppelDockProfile -string "$slug" "$plist"
@@ -675,6 +746,11 @@ PLIST
   plutil -replace DoppelDockSourceVersion -string "$(source_version "$src")" "$plist"
   plutil -replace DoppelDockDataDir -string "$data_dir" "$plist"
   plutil -replace DoppelDockVersion -string "$VERSION" "$plist"
+  if [[ -n "$sign_team" ]]; then
+    plutil -replace DoppelDockSignTeam -string "$sign_team" "$plist"
+  else
+    $PB -c "Delete :DoppelDockSignTeam" "$plist" 2>/dev/null || true
+  fi
   plutil -lint -s "$plist" >/dev/null || die "generated Info.plist is invalid"
 
   codesign --force -s - -i "$bundle_id" "$bundle" 2>/dev/null || die "signing the app failed"
@@ -702,6 +778,7 @@ PLIST
   info "Mode:      $mode (from $src_name $(source_version "$src"))"
   info "Data:      $data_dir"
   info "Badge:     $badge on $hex"
+  [[ -z "$sign_team" ]] || info "Signed:    $sign_name"
 }
 
 # ---------------------------------------------------------------------------
@@ -709,7 +786,7 @@ PLIST
 # ---------------------------------------------------------------------------
 
 cmd_new() {
-  local src="" label="" mode="launcher" color="" badge="" data_dir="" install_dir="" yes=0 adopt=0 style="tint+badge" appearance="system"
+  local src="" label="" mode="launcher" color="" badge="" data_dir="" install_dir="" yes=0 adopt=0 style="tint+badge" appearance="system" team=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --app)
@@ -757,6 +834,11 @@ cmd_new() {
         install_dir="$2"
         shift 2
         ;;
+      --sign-team)
+        need_arg "$@"
+        team="$2"
+        shift 2
+        ;;
       --adopt-data-dir)
         adopt=1
         shift
@@ -779,7 +861,8 @@ cmd_new() {
     copy_mode_warning
     confirm "Make a re-signed copy?" || die "cancelled"
   fi
-  build "$src" "$(capitalize "$label")" "$mode" "$hex" "$badge" "$data_dir" "$install_dir" "" "$adopt" "$style" "$appearance"
+  [[ -z "$team" || "$mode" == copy ]] || die "--sign-team only applies to --mode copy"
+  build "$src" "$(capitalize "$label")" "$mode" "$hex" "$badge" "$data_dir" "$install_dir" "" "$adopt" "$style" "$appearance" "$team"
 }
 
 cmd_rebuild() {
@@ -805,7 +888,8 @@ cmd_rebuild() {
   valid_bundle_id "$(plist_get "$p" CFBundleIdentifier)" || die "$app has an unexpected bundle ID; not touching it"
   build "$(plist_get "$p" DoppelDockSourceApp)" "$(plist_get "$p" DoppelDockLabel)" "$(plist_get "$p" DoppelDockMode)" \
     "$(plist_get "$p" DoppelDockColor)" "$(plist_get "$p" DoppelDockBadge)" "$(plist_get "$p" DoppelDockDataDir)" \
-    "" "$app" "$adopt" "$(plist_get "$p" DoppelDockStyle)" "$(plist_get "$p" DoppelDockAppearance)"
+    "" "$app" "$adopt" "$(plist_get "$p" DoppelDockStyle)" "$(plist_get "$p" DoppelDockAppearance)" \
+    "$(plist_get "$p" DoppelDockSignTeam)"
 }
 
 # Move to the Trash (recoverable) instead of deleting.
@@ -821,7 +905,7 @@ JS
 
 # Change an existing profile's look or mode (app, name and data folder stay).
 cmd_change() {
-  local arg="" color="" style="" appearance="" mode="" badge=""
+  local arg="" color="" style="" appearance="" mode="" badge="" team=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --color | --colour)
@@ -849,6 +933,11 @@ cmd_change() {
         badge="$2"
         shift 2
         ;;
+      --sign-team)
+        need_arg "$@"
+        team="$2"
+        shift 2
+        ;;
       -*) die "unknown option for change: $1" ;;
       *)
         [[ -z "$arg" ]] || die "change takes one app path"
@@ -857,7 +946,7 @@ cmd_change() {
         ;;
     esac
   done
-  [[ -n "$arg" ]] || die "usage: doppeldock change APP_PATH [--color C] [--style S] [--appearance A] [--mode M] [--badge B]"
+  [[ -n "$arg" ]] || die "usage: doppeldock change APP_PATH [--color C] [--style S] [--appearance A] [--mode M] [--badge B] [--sign-team TEAM|none]"
   local app p hex
   app=$(canon_dir "$arg")
   [[ -n "$app" ]] && is_doppeldock_app "$app" || die "$arg was not made by DoppelDock"
@@ -873,8 +962,24 @@ cmd_change() {
   [[ -n "$appearance" ]] || appearance=$(plist_get "$p" DoppelDockAppearance)
   [[ -n "$mode" ]] || mode=$(plist_get "$p" DoppelDockMode)
   [[ -n "$badge" ]] || badge=$(plist_get "$p" DoppelDockBadge)
+  case "$team" in
+    "") team=$(plist_get "$p" DoppelDockSignTeam) ;;
+    none | adhoc | ad-hoc) team="" ;;
+    *) [[ "$(lower "$mode")" == copy ]] || die "--sign-team only applies to own icon copies (--mode copy)" ;;
+  esac
   build "$(plist_get "$p" DoppelDockSourceApp)" "$(plist_get "$p" DoppelDockLabel)" "$mode" "$hex" "$badge" \
-    "$(plist_get "$p" DoppelDockDataDir)" "" "$app" 0 "$style" "$appearance"
+    "$(plist_get "$p" DoppelDockDataDir)" "" "$app" 0 "$style" "$appearance" "$team"
+}
+
+# Apple signing teams that can sign own icon copies: "TEAM<TAB>certificate name".
+cmd_teams() {
+  [[ $# -eq 0 ]] || die "teams takes no options"
+  local sha team end name seen=" "
+  while IFS=$'\t' read -r sha team end name; do
+    [[ "$seen" == *" $team "* ]] && continue
+    seen="$seen$team "
+    printf '%s\t%s\n' "$team" "$name"
+  done < <(team_identities)
 }
 
 cmd_remove() {
@@ -1119,7 +1224,7 @@ function loadProfiles(selectPath) {
     return {path: path, name: base(path), label: g("DoppelDockLabel"), mode: g("DoppelDockMode"),
             sourcePath: g("DoppelDockSourceApp"), source: base(g("DoppelDockSourceApp")),
             color: g("DoppelDockColor"), style: g("DoppelDockStyle") || "tint+badge",
-            appearance: g("DoppelDockAppearance") || "system",
+            appearance: g("DoppelDockAppearance") || "system", signTeam: g("DoppelDockSignTeam"),
             icon: $.NSWorkspace.sharedWorkspace.iconForFile(path)};
   }).sort(function (a, b) { return a.name.localeCompare(b.name); });
   ui.table.reloadData;
@@ -1200,8 +1305,11 @@ function insertApp(p, list, at) {
 
 // edit: a profile row to edit, or null for a new profile
 function buildForm(edit) {
-  var W = 540, H = 440;
-  np = {edit: edit, sources: lines(dd(["sources"])), colors: COLORS.slice()};
+  // Apple signing teams on this Mac ("TEAM<TAB>certificate name"); the Sign with
+  // menu only appears when there is one.
+  var teams = lines(dd(["teams"])).map(function (l) { return l.split("\t"); });
+  var W = 540, H = teams.length ? 480 : 440;
+  np = {edit: edit, sources: lines(dd(["sources"])), colors: COLORS.slice(), teams: teams};
   if (edit && np.sources.indexOf(edit.sourcePath) < 0) np.sources.push(edit.sourcePath);
   np.win = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect(0, 0, W, H), 1, 2, false);
   np.win.title = edit ? "Edit " + quoted(edit.name) : "New Profile";
@@ -1263,6 +1371,20 @@ function buildForm(edit) {
   np.own.frame = $.NSMakeRect(106, H - 266, 410, 22);
   np.own.state = (!edit || edit.mode === "copy") ? 1 : 0;
   c.addSubview(np.own);
+  np.sign = null;
+  if (np.teams.length) {
+    c.addSubview(fieldLabel("Sign with:", H - 300));
+    np.sign = $.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(106, H - 302, 410, 26), false);
+    np.sign.addItemWithTitle("This Mac only (ad hoc)");
+    np.teams.forEach(function (t) { np.sign.addItemWithTitle(t[1]); });
+    var team = edit ? edit.signTeam : "";
+    var at = 0;
+    np.teams.forEach(function (t, i) { if (t[0] === team) at = i + 1; });
+    np.sign.selectItemAtIndex(at);
+    np.sign.target = controller;
+    np.sign.action = "previewChanged:";
+    c.addSubview(np.sign);
+  }
   np.help = $.NSTextField.wrappingLabelWithString("");
   np.help.frame = $.NSMakeRect(126, 58, W - 146, 110);
   np.help.font = $.NSFont.systemFontOfSize(11);
@@ -1295,7 +1417,9 @@ function formValues() {
     hex: np.colors[Number(np.color.indexOfSelectedItem)][1],
     style: STYLES[Number(np.style.indexOfSelectedItem)][1],
     appearance: APPEARANCES[Number(np.appearance.indexOfSelectedItem)][1],
-    mode: Number(np.own.state) === 1 ? "copy" : "launcher"
+    mode: Number(np.own.state) === 1 ? "copy" : "launcher",
+    // a team ID, "" for ad hoc, or null when there is no Sign with menu (keep as is)
+    team: np.sign ? (Number(np.sign.indexOfSelectedItem) > 0 ? np.teams[Number(np.sign.indexOfSelectedItem) - 1][0] : "") : null
   };
 }
 
@@ -1304,10 +1428,16 @@ function updatePreview() {
   var v = formValues();
   if (v.src) np.preview.image = badgeImage(v.src, v.hex, letterOf(v.name), v.style);
   var a = appName();
-  np.help.stringValue = v.mode === "copy"
+  if (np.sign) np.sign.enabled = v.mode === "copy";
+  np.help.stringValue = v.mode === "copy" && v.team
+    ? "DoppelDock makes a separate copy of " + a + " and signs it with your Apple certificate, so the open window shows this icon. " +
+      "macOS asks once whether it may use “" + a + " Safe Storage” (choose Always Allow); it keeps that access after updates. " +
+      "When signing, macOS asks for your password to use the certificate: choose Allow, not Always Allow. " +
+      "The copy is not signed by " + a + "’s maker. Check " + a + "’s terms of use before using a modified copy."
+    : v.mode === "copy"
     ? "DoppelDock makes a separate copy of " + a + " and signs it on this Mac, so the open window shows this icon. " +
       "Because it is not signed by " + a + "\u2019s maker, the copy is less protected against other programs changing it. " +
-      "macOS may ask again for permissions, and whether it may use “" + a + " Safe Storage” (choose Always Allow). " +
+      "macOS may ask again for permissions, and whether it may use “" + a + " Safe Storage” (choose Always Allow), after each update of " + a + ". " +
       "Check " + a + "’s terms of use before using a modified copy."
     : "Nothing is modified: this opens " + a + " with its own sign-in. While it is open, the Dock shows the normal " + a + " icon.";
 }
@@ -1358,8 +1488,10 @@ function newProfile() {
   if (!v) return;
   var full = base(v.src) + " " + v.name.charAt(0).toUpperCase() + v.name.slice(1);
   setBusy("Creating " + quoted(full) + "…");
-  var out = dd(["new", "--app", v.src, "--name", v.name, "--mode", v.mode, "--color", v.hex,
-                "--style", v.style, "--appearance", v.appearance, "--yes"]);
+  var args = ["new", "--app", v.src, "--name", v.name, "--mode", v.mode, "--color", v.hex,
+              "--style", v.style, "--appearance", v.appearance, "--yes"];
+  if (v.mode === "copy" && v.team) args.push("--sign-team", v.team);
+  var out = dd(args);
   setBusy(null);
   var found = out.match(/^Built:\s+(.*)$/m);
   var made = found ? found[1] : "";
@@ -1375,7 +1507,9 @@ function editSelected() {
   var v = runForm(p);
   if (!v) return;
   setBusy("Saving " + quoted(p.name) + "…");
-  dd(["change", p.path, "--mode", v.mode, "--color", v.hex, "--style", v.style, "--appearance", v.appearance]);
+  var args = ["change", p.path, "--mode", v.mode, "--color", v.hex, "--style", v.style, "--appearance", v.appearance];
+  if (v.team !== null && v.mode === "copy") args.push("--sign-team", v.team || "none");
+  dd(args);
   setBusy(null);
   loadProfiles(p.path);
 }
@@ -1761,7 +1895,7 @@ TXT
   done
 }
 
-usage() { sed -n '2,18p' "$SELF" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//'; }
 
 # ---------------------------------------------------------------------------
 
@@ -1778,6 +1912,10 @@ case "${1:-}" in
     cmd_new "$@"
     ;;
   list) cmd_list ;;
+  teams)
+    shift
+    cmd_teams "$@"
+    ;;
   rebuild)
     shift
     cmd_rebuild "$@"

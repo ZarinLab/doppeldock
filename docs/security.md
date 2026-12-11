@@ -31,6 +31,17 @@ What it does **not** promise:
   your Mac instead of by the app's maker, without the maker's team ID, and
   accepts code libraries not signed by the maker (needed to load the maker's own
   frameworks). It keeps macOS's hardened runtime.
+- **A copy signed with your Apple certificate** (`--sign-team`) keeps its
+  keychain access across updates, at two costs. First, Claude's or Slack's
+  "*App* Safe Storage" item then trusts your team: any app signed by your team on
+  this Mac passes that check (for a personal team, only your own builds).
+  Removing the profile does not undo this; remove the entry in Keychain Access.
+  Second, if you choose **Always Allow** when macOS asks to let `codesign` use
+  your certificate, any program running as you could sign itself as the copy,
+  without a prompt, and read that item. Choose **Allow** (a password prompt
+  each time the copy rebuilds). A personal-team certificate's name contains
+  your Apple ID e-mail address, which then appears in the copy's signature on
+  this Mac.
 - **Separation is limited to the app's data folder.** Anything an app keeps
   elsewhere in your home folder, its keychain item ("*App* Safe Storage") and its
   log folder are shared between the original and its profiles.

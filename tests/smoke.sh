@@ -113,7 +113,7 @@ if [[ -f "$gui" ]]; then
       esac
       g=$((g + 1))
     done <"$WORK/gui_checks.out"
-    ((g == 6)) || bad "Mac app checks: expected 6 results, got $g"
+    ((g == 10)) || bad "Mac app checks: expected 10 results, got $g"
   else
     bad "Mac app checks did not run: $(tail -n 1 "$WORK/gui_checks.err")"
   fi
@@ -212,6 +212,31 @@ else
   kill "$updater" "$running" 2>/dev/null
   wait "$updater" "$running" 2>/dev/null
   check "remove the update test profile" "$RUN" "$DD" remove "$APPS/$name Ci upd.app" --delete-data
+
+  # signing with an Apple team (docs/design-stable-signing.md); CI has no Apple certificate
+  check "teams runs" "$RUN" "$DD" teams
+  fails_with "refuses a malformed team" "team ID is 10" "$RUN" "$DD" new --app "$SRC" --name "Ci t" --mode copy \
+    --sign-team abc --install-dir "$APPS" --yes
+  fails_with "a team needs an own icon copy" "only applies" "$RUN" "$DD" new --app "$SRC" --name "Ci t" \
+    --sign-team ABCDE12345 --install-dir "$APPS" --yes
+  fails_with "change refuses a team for the same icon" "only applies" "$RUN" "$DD" change "$B" --sign-team ABCDE12345
+  fails_with "a missing certificate stops before building" "no valid Apple signing certificate" "$RUN" "$DD" change "$B" \
+    --mode copy --sign-team ZZZZZZZZZ9
+  equals "a failed signing leaves the profile as it was" "$(plist "$B" DoppelDockMode)" launcher
+  if [[ -n "${DOPPELDOCK_TEST_TEAM:-}" ]]; then # an Apple signing team on this Mac (doppeldock teams)
+    check "new (copy, signed by a team)" "$RUN" "$DD" new --app "$SRC" --name "Ci team" --mode copy \
+      --sign-team "$DOPPELDOCK_TEST_TEAM" --install-dir "$APPS" --data-dir "$WORK/data-team" --yes
+    T="$APPS/$name Ci team.app"
+    equals "team recorded" "$(plist "$T" DoppelDockSignTeam)" "$DOPPELDOCK_TEST_TEAM"
+    equals "copy signed by the team" "$(codesign -dv "$T/Contents/MacOS/$exe" 2>&1 | sed -n 's/^TeamIdentifier=//p')" "$DOPPELDOCK_TEST_TEAM"
+    check "requirement names the team, not the certificate" sh -c "codesign -d -r- '$T/Contents/MacOS/$exe' 2>&1 | grep -q 'leaf\[subject.OU\] = \"$DOPPELDOCK_TEST_TEAM\"'"
+    check "team-signed copy passes its signature check" codesign --verify --deep --strict "$T"
+    check "change back to ad hoc" "$RUN" "$DD" change "$T" --sign-team none
+    equals "ad hoc again" "$(plist "$T" DoppelDockSignTeam)" ""
+    check "remove the team test profile" "$RUN" "$DD" remove "$T" --delete-data
+  else
+    echo "  skip  signing by a team (set DOPPELDOCK_TEST_TEAM to one from 'doppeldock teams')"
+  fi
   fails_with "change needs an app" "usage" "$RUN" "$DD" change
   fails_with "change refuses an unknown option" "unknown option" "$RUN" "$DD" change "$B" --bogus
   fails_with "change refuses an unknown colour" "unknown colour" "$RUN" "$DD" change "$B" --color mauve
