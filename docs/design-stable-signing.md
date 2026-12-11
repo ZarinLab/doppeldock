@@ -1,7 +1,7 @@
 # Design: keep an own icon copy's keychain access across updates
 
-Status: accepted, 2026-12-11 (revised after an independent review); built on
-branch `feat/team-signing`, verification with a real Apple certificate pending
+Status: implemented and verified, 2026-12-11 (revised after two independent
+reviews)
 
 ## Problem
 
@@ -42,8 +42,16 @@ certificate (`codesign` sets no team ID, even when the certificate has an OU):
   interaction off): **a self-signed certificate does not fix this.**
 
 A stable partition ID needs a team ID, and only an Apple-issued certificate
-gives one. The Apple-issued column is not measured yet (no such identity on the
-test Mac); see Verification.
+gives one. Measured with a free Apple ID's personal-team "Apple Development"
+certificate and the explicit requirement below: the item got partition
+`teamid:<TEAM>` and an access-list entry with that requirement, and a second
+build with a different code hash read it with no prompt (interaction off),
+while an ad hoc build was still refused.
+
+The certificate is only listed as valid once Apple's "Worldwide Developer
+Relations – G3" intermediate is in the keychain. Xcode usually installs it; on
+a Mac that only has the old, expired WWDR intermediate, install
+`https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer`.
 
 ## Options
 
@@ -173,10 +181,8 @@ launcher mode is used.
 
 ## Verification (before release)
 
-1. Free Apple ID personal team on the test Mac: sign a test program with the
-   explicit requirement, create a throwaway login-keychain item, rebuild with a
-   code change, read with interaction off. Expect success and partition
-   `teamid:TEAM`.
+1. Done (see above): free Apple ID personal team, explicit requirement,
+   partition `teamid:TEAM`, a rebuild reads the item without a prompt.
 2. A Claude copy signed that way: allow once, force a rebuild (change
    `DoppelDockSourceVersion`), reopen. Expect no prompt and still signed in.
 3. On Apple silicon: the copy starts with hardened runtime and loads the

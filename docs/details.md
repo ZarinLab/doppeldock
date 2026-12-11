@@ -120,7 +120,10 @@ without the key: it asks you to sign in again. This repeats after every update.
 
 To avoid it, sign the copy with an **Apple-issued certificate**. A free Apple ID
 is enough: in Xcode, open Settings › Accounts, add your Apple ID, then Manage
-Certificates › + › Apple Development. Then:
+Certificates › + › Apple Development. (If `doppeldock teams` then lists
+nothing, the Mac is missing Apple's G3 intermediate certificate: install
+[AppleWWDRCAG3.cer](https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer)
+by opening it.) Then:
 
 ```bash
 ./doppeldock teams                                  # e.g. ABCDE12345  Apple Development: …
