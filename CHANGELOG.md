@@ -6,6 +6,8 @@ All notable changes to DoppelDock are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
 ### Added
 
 - Own icon copies can be signed with an Apple-issued certificate (a free Apple
@@ -14,6 +16,12 @@ All notable changes to DoppelDock are listed here. The format follows
   access to "*App* Safe Storage", and so its sign-in, when it rebuilds after an
   update. If the certificate is missing or expired, the rebuild stops and the
   previous version opens. See `docs/design-stable-signing.md`.
+- The website has a sitemap, fuller structured data (including its questions
+  and answers) and an `llms.txt` summary, so search engines and other tools can
+  describe DoppelDock accurately. `tests/site_checks.js` keeps them in step
+  with the page and the version.
+- A link-preview image for the website (`docs/social-card.png`, drawn by
+  `tools/make-social-card.js`).
 
 ### Fixed
 
@@ -21,15 +29,6 @@ All notable changes to DoppelDock are listed here. The format follows
   the original app is open and has an update downloaded. The app's updater
   waits for the app to quit before it replaces it, so DoppelDock now refuses
   only when the updater is running and the app is closed.
-
-### Added
-
-- The website has a sitemap, fuller structured data (including its questions
-  and answers) and an `llms.txt` summary, so search engines and other tools can
-  describe DoppelDock accurately. `tests/site_checks.js` keeps them in step
-  with the page and the version.
-- A link-preview image for the website (`docs/social-card.png`, drawn by
-  `tools/make-social-card.js`).
 
 ## [1.1.2] - 2026-11-19
 
@@ -121,7 +120,8 @@ First public version.
   syntax, compile checks for the built-in JavaScript, and building, changing
   and removing profiles from Electron's sample app.
 
-[Unreleased]: https://github.com/ZarinLab/doppeldock/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/ZarinLab/doppeldock/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/ZarinLab/doppeldock/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/ZarinLab/doppeldock/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/ZarinLab/doppeldock/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/ZarinLab/doppeldock/compare/v1.0.0...v1.1.0

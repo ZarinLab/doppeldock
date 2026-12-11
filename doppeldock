@@ -25,7 +25,7 @@ export PATH
 export LC_ALL=en_US.UTF-8 # count characters, not bytes (Dock-started apps have no locale)
 shopt -s nocasematch      # macOS paths are case-insensitive
 
-VERSION="1.1.2"
+VERSION="1.2.0"
 PB=/usr/libexec/PlistBuddy
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 DATA_ROOT="$HOME/Library/Application Support/DoppelDock"

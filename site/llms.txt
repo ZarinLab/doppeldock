@@ -1,6 +1,6 @@
 # DoppelDock
 
-> DoppelDock lets you use two accounts in the same app on your Mac, side by side. It gives an app built on Electron (such as Claude, Slack, Discord, Visual Studio Code, Figma, Signal or draw.io) a second, separately signed-in copy with its own coloured Dock icon. Free and open source (MIT licence), for macOS 12 or later. Current version: 1.1.2.
+> DoppelDock lets you use two accounts in the same app on your Mac, side by side. It gives an app built on Electron (such as Claude, Slack, Discord, Visual Studio Code, Figma, Signal or draw.io) a second, separately signed-in copy with its own coloured Dock icon. Free and open source (MIT licence), for macOS 12 or later. Current version: 1.2.0.
 
 DoppelDock is an independent, unofficial tool. It is not affiliated with, endorsed by or supported by the makers of the apps it works with; app names are trademarks of their owners.
 
