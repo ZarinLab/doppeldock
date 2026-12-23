@@ -22,8 +22,9 @@ coloured icon.
   </picture>
 </p>
 
-Works with apps built on Electron, such as Claude, Slack, Discord, Visual Studio
-Code, Figma, Signal and draw.io. Needs macOS 12 or later, nothing else.
+Works with the ChatGPT desktop app and with apps built on Electron, such as
+Claude, Slack, Discord, Visual Studio Code, Figma, Signal and draw.io. Needs
+macOS 12 or later, nothing else.
 *Unofficial: not affiliated with the makers of these apps (see [Disclaimer](#disclaimer)).*
 
 ## Quick start
