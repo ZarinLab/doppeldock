@@ -6,6 +6,13 @@ All notable changes to DoppelDock are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Works with the ChatGPT desktop app. Each profile also gets its own
+  `CODEX_HOME` (`~/.codex-<name>`), where ChatGPT keeps its sign-in and chats.
+  Own icon copies have ChatGPT's updater turned off and are rebuilt from the
+  original app after an update, like other copies.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added

@@ -8,6 +8,7 @@
 - [Command line](#command-line)
 - [How the own icon copy is made](#how-the-own-icon-copy-is-made)
 - [Appearance](#appearance)
+- [ChatGPT](#chatgpt)
 - [Limitations](#limitations)
 
 ## How it works
@@ -152,9 +153,23 @@ and reopen it and sign in once); after that it keeps access across updates.
 apps that follow the Mac's appearance; if an app's own theme setting is Light or
 Dark, that setting wins. Each profile also keeps its own in-app theme setting.
 
+## ChatGPT
+
+The ChatGPT desktop app (which includes Codex) runs on OpenAI's own build of
+Electron. It keeps its sign-in and chats in a second folder, `CODEX_HOME`,
+normally `~/.codex`. Each ChatGPT profile gets its own, `~/.codex-<name>`
+(shortened when the path would be too long for the sockets ChatGPT makes there),
+marked, kept and removed like the profile's data folder.
+
+An own icon copy starts with ChatGPT's updater turned off
+(`CODEX_SPARKLE_ENABLED=false`), because it would replace the copy with a plain
+ChatGPT; the copy is rebuilt from the original app instead. Features tied to
+OpenAI's signature, such as push notifications and computer use, may not work in
+the copy.
+
 ## Limitations
 
-- Electron apps only. Chromium-based browsers already have profiles.
+- Electron apps and the ChatGPT desktop app only. Chromium-based browsers already have profiles.
 - Apps that check their own code signature may refuse to run as an own icon copy.
 - Signing in through a browser may return to the original app, because the
   copy does not handle the app's links.

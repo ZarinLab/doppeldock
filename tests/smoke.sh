@@ -137,6 +137,53 @@ else
   bad "website checks did not run: $(tail -n 1 "$WORK/site_checks.err")"
 fi
 
+# ChatGPT keeps part of its data in CODEX_HOME. A stand-in app with its framework
+# name is enough here; HOME points to the test folder, so ~/.codex-* stays there.
+echo
+echo "ChatGPT profile tests (stand-in app)"
+GH="$WORK/gpt-home"
+GA="$WORK/gpt-apps"
+G="$GA/ChatGPT.app"
+mkdir -p "$GH" "$G/Contents/MacOS" "$G/Contents/Resources"
+cp /usr/bin/true "$G/Contents/MacOS/ChatGPT"
+mkdir -p "$G/Contents/Frameworks/Codex Framework.framework/Versions/A/Resources"
+cp /usr/bin/true "$G/Contents/Frameworks/Codex Framework.framework/Versions/A/Codex Framework"
+ln -s A "$G/Contents/Frameworks/Codex Framework.framework/Versions/Current"
+ln -s "Versions/Current/Codex Framework" "$G/Contents/Frameworks/Codex Framework.framework/Codex Framework"
+ln -s Versions/Current/Resources "$G/Contents/Frameworks/Codex Framework.framework/Resources"
+FP="$G/Contents/Frameworks/Codex Framework.framework/Versions/A/Resources/Info.plist"
+$PB -c "Add :CFBundleIdentifier string com.openai.codex.framework" -c "Add :CFBundleExecutable string Codex Framework" \
+  -c "Add :CFBundlePackageType string FMWK" "$FP" >/dev/null
+$PB -c "Add :CFBundleIdentifier string com.openai.codex" -c "Add :CFBundleExecutable string ChatGPT" \
+  -c "Add :CFBundlePackageType string APPL" -c "Add :CFBundleShortVersionString string 1.0" -c "Add :CFBundleVersion string 1" \
+  -c "Add :NSDockTilePlugIn string x.docktileplugin" "$G/Contents/Info.plist" >/dev/null
+codesign --force -s - "$G/Contents/Frameworks/Codex Framework.framework" 2>/dev/null
+codesign --force -s - "$G" 2>/dev/null
+gpt() { HOME="$GH" DOPPELDOCK_APPS_DIR="$GA" "$RUN" "$DD" "$@"; }
+gpt_listed() { [[ "$(gpt sources)" == *"$G"* ]]; }
+check "ChatGPT is offered as an app" gpt_listed
+check "new ChatGPT profile (copy)" gpt new --app "$G" --name Two --mode copy --yes
+C="$GA/ChatGPT Two.app"
+W="$C/Contents/MacOS/doppeldock-launch"
+CH="$(plist "$C" DoppelDockCodexHome)"
+check "ChatGPT copy signature is valid" codesign --verify --deep --strict "$C"
+check "ChatGPT copy has its own, marked CODEX_HOME" grep -q "local.doppeldock" "$CH/.doppeldock-profile"
+check "CODEX_HOME is directly in the home folder" test "$(dirname "$CH")" = "$GH"
+check "ChatGPT copy sets CODEX_HOME" grep -q 'export CODEX_HOME="$CODEX_DIR"' "$W"
+check "ChatGPT copy does not update itself" grep -q 'CODEX_SPARKLE_ENABLED=false' "$W"
+check "ChatGPT copy keeps DoppelDock's icon" sh -c "! $PB -c 'Print :NSDockTilePlugIn' '$C/Contents/Info.plist'"
+check "change ChatGPT copy to launcher" gpt change "$C" --mode launcher
+check "ChatGPT launcher passes CODEX_HOME" grep -q -- '--env "CODEX_HOME=$CODEX_DIR"' "$W"
+equals "CODEX_HOME kept on change" "$(plist "$C" DoppelDockCodexHome)" "$CH"
+check "remove ChatGPT profile, keep data" gpt remove "$C"
+check "CODEX_HOME kept" test -d "$CH"
+echo other >"$CH/.doppeldock-profile"
+refuses "refuses someone else's CODEX_HOME" gpt new --app "$G" --name Two --yes
+printf 'local.doppeldock.com.openai.codex.two\n' >"$CH/.doppeldock-profile"
+check "new ChatGPT profile on kept data" gpt new --app "$G" --name Two --yes
+check "remove ChatGPT profile and data" gpt remove "$C" --delete-data
+check "CODEX_HOME moved to the Trash" test ! -e "$CH"
+
 if [[ -z "$SRC" ]]; then
   echo
   echo "No Electron app given; skipping the profile tests."
